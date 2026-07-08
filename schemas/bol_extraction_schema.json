@@ -1,0 +1,173 @@
+{
+  "name": "bol_extraction",
+  "strict": true,
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["core", "supplemental", "line_items", "additional_fields", "quality_flags"],
+    "properties": {
+      "core": {
+        "type": "object",
+        "description": "Escalation-critical fields. A null or low-confidence value here should trigger the expensive model, then human review.",
+        "additionalProperties": false,
+        "required": ["bol_number", "carrier_pro", "pitt_ohio_pro", "ship_from", "ship_to", "ship_date"],
+        "properties": {
+          "bol_number": { "$ref": "#/$defs/field_rich" },
+          "carrier_pro": { "$ref": "#/$defs/field_rich" },
+          "pitt_ohio_pro": { "$ref": "#/$defs/field_rich" },
+          "ship_from": { "$ref": "#/$defs/party" },
+          "ship_to": { "$ref": "#/$defs/party" },
+          "ship_date": { "$ref": "#/$defs/date_field" }
+        }
+      },
+      "supplemental": {
+        "type": "object",
+        "description": "Nice-to-have fields. A null or low-confidence value here triggers nothing.",
+        "additionalProperties": false,
+        "required": ["bill_to", "third_party_bill_to", "carrier_name", "scac", "freight_terms", "po_numbers", "so_number", "quote_number", "pickup_number", "load_number"],
+        "properties": {
+          "bill_to": { "$ref": "#/$defs/party" },
+          "third_party_bill_to": { "$ref": "#/$defs/party" },
+          "carrier_name": { "$ref": "#/$defs/field_lite" },
+          "scac": { "$ref": "#/$defs/field_lite" },
+          "freight_terms": { "$ref": "#/$defs/field_lite" },
+          "po_numbers": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "confidence"],
+            "properties": {
+              "value": { "type": "array", "items": { "type": "string" }, "description": "Empty array if none present." },
+              "confidence": { "type": "number", "description": "0.0-1.0. Weak signal only." }
+            }
+          },
+          "so_number": { "$ref": "#/$defs/field_lite" },
+          "quote_number": { "$ref": "#/$defs/field_lite" },
+          "pickup_number": { "$ref": "#/$defs/field_lite" },
+          "load_number": { "$ref": "#/$defs/field_lite" }
+        }
+      },
+      "line_items": {
+        "type": "array",
+        "description": "One entry per commodity row. Empty array if none legible.",
+        "items": { "$ref": "#/$defs/line_item" }
+      },
+      "additional_fields": {
+        "type": "array",
+        "description": "Strict-mode-safe catch-all for genuinely unpredictable labeled fields. An array (not an open key/value map) because strict mode forbids additionalProperties.",
+        "items": { "$ref": "#/$defs/additional_field" }
+      },
+      "quality_flags": {
+        "type": "object",
+        "description": "Vision-derived routing signals. Emitted on the first (cheap) pass and used to decide how hard to try.",
+        "additionalProperties": false,
+        "required": ["has_handwriting", "has_barcode", "has_signature", "has_checkbox_fields", "low_contrast", "skewed_or_rotated", "cropped_edges"],
+        "properties": {
+          "has_handwriting": { "type": "boolean" },
+          "has_barcode": { "type": "boolean" },
+          "has_signature": { "type": "boolean" },
+          "has_checkbox_fields": { "type": "boolean" },
+          "low_contrast": { "type": "boolean" },
+          "skewed_or_rotated": { "type": "boolean" },
+          "cropped_edges": { "type": "boolean" }
+        }
+      }
+    },
+    "$defs": {
+      "field_rich": {
+        "type": "object",
+        "description": "For core / validatable fields. value is null when the field is absent on the page.",
+        "additionalProperties": false,
+        "required": ["value", "source_text", "confidence"],
+        "properties": {
+          "value": { "type": ["string", "null"] },
+          "source_text": { "type": ["string", "null"], "description": "Verbatim text the value was read from. Grounding anchor for validation." },
+          "confidence": { "type": "number", "description": "0.0-1.0. WEAK signal. Real gates are validation + cheap/expensive agreement." }
+        }
+      },
+      "field_lite": {
+        "type": "object",
+        "description": "For supplemental fields. No source_text, to save output tokens.",
+        "additionalProperties": false,
+        "required": ["value", "confidence"],
+        "properties": {
+          "value": { "type": ["string", "null"] },
+          "confidence": { "type": "number" }
+        }
+      },
+      "date_field": {
+        "type": "object",
+        "description": "RAW date only. Return exactly what appears on the page. Do NOT normalize or reorder - normalization and DD/MM-vs-MM/DD disambiguation happen in app code.",
+        "additionalProperties": false,
+        "required": ["value", "source_text", "confidence"],
+        "properties": {
+          "value": { "type": ["string", "null"], "description": "Exact characters as written, e.g. '07/08/2026' or '28 Jan 2026'." },
+          "source_text": { "type": ["string", "null"] },
+          "confidence": { "type": "number" }
+        }
+      },
+      "party": {
+        "type": "object",
+        "description": "A shipping party. Sub-fields are null when absent. 'region' unifies US state and Canadian province.",
+        "additionalProperties": false,
+        "required": ["value", "source_text", "confidence"],
+        "properties": {
+          "value": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["company", "address_line", "city", "region", "postal_code", "country"],
+            "properties": {
+              "company": { "type": ["string", "null"] },
+              "address_line": { "type": ["string", "null"] },
+              "city": { "type": ["string", "null"] },
+              "region": { "type": ["string", "null"], "description": "US state OR Canadian province." },
+              "postal_code": { "type": ["string", "null"] },
+              "country": { "type": ["string", "null"] }
+            }
+          },
+          "source_text": { "type": ["string", "null"] },
+          "confidence": { "type": "number" }
+        }
+      },
+      "line_item": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "handling_unit_quantity", "handling_unit_type", "package_quantity", "weight_lbs", "class", "nmfc", "dimensions", "hazmat", "stackable"],
+        "properties": {
+          "description": { "$ref": "#/$defs/field_rich" },
+          "handling_unit_quantity": { "$ref": "#/$defs/field_lite" },
+          "handling_unit_type": { "$ref": "#/$defs/field_lite" },
+          "package_quantity": { "$ref": "#/$defs/field_lite" },
+          "weight_lbs": { "$ref": "#/$defs/field_rich" },
+          "class": {
+            "type": "object",
+            "description": "Freight class as an ENFORCED enum. The model cannot emit an invalid class.",
+            "additionalProperties": false,
+            "required": ["value", "source_text", "confidence"],
+            "properties": {
+              "value": {
+                "type": ["string", "null"],
+                "enum": [null, "50", "55", "60", "65", "70", "77.5", "85", "92.5", "100", "110", "125", "150", "175", "200", "250", "300", "400", "500"]
+              },
+              "source_text": { "type": ["string", "null"] },
+              "confidence": { "type": "number" }
+            }
+          },
+          "nmfc": { "$ref": "#/$defs/field_rich" },
+          "dimensions": { "$ref": "#/$defs/field_lite" },
+          "hazmat": { "$ref": "#/$defs/field_lite" },
+          "stackable": { "$ref": "#/$defs/field_lite" }
+        }
+      },
+      "additional_field": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["raw_label", "value", "confidence"],
+        "properties": {
+          "raw_label": { "type": ["string", "null"], "description": "The label exactly as printed, e.g. 'GTZ BOL No'. This IS the information for catch-all fields." },
+          "value": { "type": ["string", "null"] },
+          "confidence": { "type": "number" }
+        }
+      }
+    }
+  }
+}
